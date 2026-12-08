@@ -50,8 +50,6 @@ jobs:
           pip install -r backend/requirements.txt -r desktop/requirements-desktop.txt
 
       - name: Tests du backend
-        # Information seulement : les tests de référence tournent sous Linux
-        continue-on-error: true
         working-directory: backend
         run: python -m pytest -q -p no:cacheprovider
 

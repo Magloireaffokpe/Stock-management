@@ -139,8 +139,10 @@ class BackupAPITest(BaseTestCase):
         self.assertIsInstance(r_adm.data, list)
 
     def test_sauvegarde_manuelle_crée_fichier(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            with override_settings(BACKUP_DIR=Path(tmpdir)):
+        with tempfile.TemporaryDirectory() as tmpdir, tempfile.TemporaryDirectory() as dbdir:
+            db = Path(dbdir) / 'db.sqlite3'
+            self._make_db(db, 'X')
+            with override_settings(BACKUP_DIR=Path(tmpdir), DB_PATH=db):
                 r = self.admin_client.post('/api/settings/backup/manual/')
                 self.assertEqual(r.status_code, status.HTTP_200_OK)
                 self.assertIn('Sauvegarde créée', r.data.get('message', ''))
@@ -150,8 +152,14 @@ class BackupAPITest(BaseTestCase):
                 self.assertTrue(backups[0].name.startswith('manual_'))
 
     def test_export_db_retourne_binaire_sqlite(self):
-        r = self.admin_client.get('/api/settings/backup/export/')
+        with tempfile.TemporaryDirectory() as dbdir:
+            db = Path(dbdir) / 'db.sqlite3'
+            self._make_db(db, 'X')
+            with override_settings(DB_PATH=db):
+                r = self.admin_client.get('/api/settings/backup/export/')
+                content = b''.join(r.streaming_content) if r.streaming else r.content
         self.assertEqual(r.status_code, status.HTTP_200_OK)
+        self.assertTrue(content.startswith(b'SQLite format 3'))
         self.assertEqual(r.get('Content-Type'), 'application/octet-stream')
         self.assertIn('micrologis_backup_', r.get('Content-Disposition', ''))
 
