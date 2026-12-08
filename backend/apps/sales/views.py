@@ -1,11 +1,13 @@
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import generics, status
-from rest_framework.permissions import IsAuthenticated, IsAdminUser
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from apps.auth_app.permissions import IsAdminRole
 
 from apps.catalog.models import Product
 from .models import Client, Sale, SaleItem, Quotation, QuotationItem, Restock, RestockItem
@@ -15,7 +17,37 @@ from .serializers import (
     QuotationSerializer,
     RestockSerializer, RestockCreateSerializer,
 )
-from .access import visible_sales_queryset
+from .access import visible_sales_queryset, user_is_admin
+
+
+def lock_products_and_check_stock(lines, error_prefix=''):
+    """Verrouille les produits et vérifie le stock, quantités totalisées par produit.
+
+    ``lines`` : suite de (product_id, quantité). Renvoie (produits par id, None)
+    ou (None, Response 400) si un produit est introuvable / inactif, ou si la
+    somme des quantités demandées dépasse le stock disponible.
+    """
+    totals = {}
+    for product_id, quantity in lines:
+        totals[product_id] = totals.get(product_id, 0) + quantity
+
+    products = {}
+    for product_id, quantity in totals.items():
+        try:
+            product = Product.objects.select_for_update().get(id=product_id, is_active=True)
+        except Product.DoesNotExist:
+            return None, Response(
+                {'error': f"{error_prefix}Produit ID {product_id} introuvable ou inactif"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if product.stock_quantity < quantity:
+            return None, Response(
+                {'error': f"{error_prefix}Stock insuffisant pour « {product.name} » "
+                          f"(demandé : {quantity}, dispo : {product.stock_quantity})"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        products[product_id] = product
+    return products, None
 
 
 # ── CLIENTS ───────────────────────────────────────────────────────
@@ -84,25 +116,14 @@ class SaleCreateView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        # Récupération et validation des produits
+        # Récupération et validation des produits (quantités totalisées par
+        # produit : deux lignes du même produit ne doivent pas dépasser le stock)
         items_data = data['items']
-        products = {}
-        for item in items_data:
-            try:
-                product = Product.objects.select_for_update().get(
-                    id=item['product_id'], is_active=True
-                )
-            except Product.DoesNotExist:
-                return Response(
-                    {'error': f"Produit ID {item['product_id']} introuvable"},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-            if product.stock_quantity < item['quantity']:
-                return Response(
-                    {'error': f"Stock insuffisant pour « {product.name} » (dispo: {product.stock_quantity})"},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-            products[item['product_id']] = product
+        products, error = lock_products_and_check_stock(
+            (item['product_id'], item['quantity']) for item in items_data
+        )
+        if error:
+            return error
 
         # Calcul des montants
         from apps.settings_app.models import StoreSettings
@@ -167,7 +188,7 @@ class SaleCancelView(APIView):
 
         # Seul l'admin ou le créateur peut annuler
         user = request.user
-        if not (user.is_staff or getattr(user, 'role', '') == 'admin' or sale.created_by == user):
+        if not (user_is_admin(user) or sale.created_by == user):
             return Response({'error': 'Permission refusée'}, status=403)
 
         # Restaurer le stock AVANT de marquer annulée (évite doublons avec signal)
@@ -175,6 +196,11 @@ class SaleCancelView(APIView):
         from apps.stock.utils import notify_stock_update, check_and_create_alert
         for item in sale.items.select_related('product').all():
             product = item.product
+            if product is None:
+                # Produit supprimé depuis la vente (anciennes données) :
+                # plus de stock à restaurer, la ligne garde son nom figé.
+                continue
+            product = Product.objects.select_for_update().get(pk=product.pk)
             before  = product.stock_quantity
             product.stock_quantity += item.quantity
             product.save(update_fields=['stock_quantity'])
@@ -240,23 +266,20 @@ class QuotationConvertView(APIView):
         if quotation.status not in ('draft', 'sent'):
             return Response({'error': 'Ce devis ne peut plus être converti'}, status=400)
 
-        from apps.catalog.models import Product
         from apps.settings_app.models import StoreSettings
 
-        # Vérification des stocks
-        products = {}
-        for item in quotation.items.select_related('product').all():
-            try:
-                product = Product.objects.select_for_update().get(id=item.product_id, is_active=True)
-            except Product.DoesNotExist:
-                return Response({'error': f"Produit introuvable ou inactif pour le devis"}, status=400)
-            
-            if product.stock_quantity < item.quantity:
-                return Response(
-                    {'error': f"Conversion impossible : stock insuffisant pour « {product.name} » (dispo: {product.stock_quantity})"},
-                    status=400
-                )
-            products[item.product_id] = product
+        # Paiement : valider avant toute écriture
+        payment_method = request.data.get('payment_method', 'cash')
+        if payment_method not in dict(Sale.PAYMENT_METHODS):
+            return Response({'error': f"Moyen de paiement inconnu : {payment_method}"}, status=400)
+
+        # Vérification des stocks (quantités totalisées par produit)
+        products, error = lock_products_and_check_stock(
+            ((item.product_id, item.quantity) for item in quotation.items.all()),
+            error_prefix='Conversion impossible : ',
+        )
+        if error:
+            return error
 
         store = StoreSettings.get()
         subtotal = sum(item.unit_price * item.quantity for item in quotation.items.all())
@@ -264,10 +287,16 @@ class QuotationConvertView(APIView):
         total = subtotal + tax_amount
 
         # Gestion des paiements
-        try:
-            amount_paid = Decimal(request.data.get('amount_paid', total))
-        except (ValueError, TypeError):
+        raw_paid = request.data.get('amount_paid')
+        if raw_paid in (None, ''):
             amount_paid = total
+        else:
+            try:
+                amount_paid = Decimal(str(raw_paid))
+            except (InvalidOperation, ValueError, TypeError):
+                return Response({'error': 'Montant payé invalide'}, status=400)
+            if not amount_paid.is_finite() or amount_paid < 0:
+                return Response({'error': 'Montant payé invalide'}, status=400)
         change_given = max(amount_paid - total, Decimal('0'))
 
         # Création de la vente
@@ -276,7 +305,7 @@ class QuotationConvertView(APIView):
             subtotal=subtotal,
             tax_amount=tax_amount,
             total_amount=total,
-            payment_method=request.data.get('payment_method', 'cash'),
+            payment_method=payment_method,
             amount_paid=amount_paid,
             change_given=change_given,
             notes=f"Converti depuis le devis {quotation.quotation_number}",
@@ -327,7 +356,7 @@ class RestockCreateView(APIView):
     Crée un réapprovisionnement.
     Les signals auto-incrémentent le stock pour chaque RestockItem.
     """
-    permission_classes = [IsAdminUser]
+    permission_classes = [IsAdminRole]
 
     @transaction.atomic
     def post(self, request):
@@ -376,7 +405,7 @@ class RestockDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_permissions(self):
         if self.request.method in ('PUT', 'PATCH', 'DELETE'):
-            return [IsAdminUser()]
+            return [IsAdminRole()]
         return [IsAuthenticated()]
 
     @transaction.atomic
@@ -399,7 +428,7 @@ class RestockDetailView(generics.RetrieveUpdateDestroyAPIView):
         # Anciennes quantités
         old_items = {}
         for item in restock.items.select_related('product').all():
-            old_items[item.product_id] = item.quantity
+            old_items[item.product_id] = old_items.get(item.product_id, 0) + item.quantity
 
         # Nouvelles quantités (fusion par produit)
         new_items = {}
@@ -483,26 +512,32 @@ class RestockDetailView(generics.RetrieveUpdateDestroyAPIView):
             restock.delete()
             return Response({'status': 'deleted'})
 
+        # Quantités totalisées par produit : un réappro peut contenir plusieurs
+        # lignes du même produit, il faut toutes les retirer.
+        totals = {}
+        for item in items:
+            totals[item.product_id] = totals.get(item.product_id, 0) + item.quantity
+
         # Verrouiller les produits et vérifier que le stock suffira
         locked = {}
-        for item in items:
-            product = Product.objects.select_for_update().get(pk=item.product_id)
+        for product_id, quantity in totals.items():
+            product = Product.objects.select_for_update().get(pk=product_id)
             before = product.stock_quantity
-            after = before - item.quantity
+            after = before - quantity
             if after < 0:
                 return Response(
                     {'error': f"Suppression impossible : stock insuffisant pour « {product.name} » (dispo: {before})"},
                     status=status.HTTP_400_BAD_REQUEST
                 )
-            locked[item.product_id] = (product, item, before, after)
+            locked[product_id] = (product, quantity, before, after)
 
-        for product, item, before, after in locked.values():
+        for product, quantity, before, after in locked.values():
             product.stock_quantity = after
             product.save(update_fields=['stock_quantity'])
             StockMovement.objects.create(
                 product=product,
                 movement_type='restock_cancel',
-                quantity=-item.quantity,
+                quantity=-quantity,
                 stock_before=before,
                 stock_after=after,
                 reference=restock.reference,

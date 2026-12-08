@@ -9,7 +9,8 @@ from rest_framework.views import APIView
 
 
 from apps.sales.models import Sale, SaleItem
-from apps.sales.access import visible_sales_queryset
+from apps.sales.access import visible_sales_queryset, user_is_admin
+from apps.auth_app.permissions import IsAdminRole
 from apps.catalog.models import Product, Category
 from apps.stock.models import StockAlert
 
@@ -60,6 +61,17 @@ class DashboardKPIView(APIView):
 
         store_id = request.query_params.get("store")
 
+        if not user_is_admin(request.user):
+            # Un employé ne voit pas le chiffre d'affaires : seulement l'état du
+            # stock et le nombre de ses propres ventes des 7 derniers jours.
+            my_sales = visible_sales_queryset(
+                request.user, Sale.objects.filter(is_cancelled=False)
+            )
+            return Response({
+                "stock": self._stock_summary(store_id),
+                "my_week": {"count": my_sales.count()},
+            })
+
         # Périodes actuelles
         day = get_period_totals(today, today, store_id=store_id)
         week = get_period_totals(week_start, today, store_id=store_id)
@@ -84,28 +96,6 @@ class DashboardKPIView(APIView):
             if not previous:
                 return 100 if current else 0
             return round(((current - previous) / previous) * 100, 1)
-
-        # Stock
-        from apps.settings_app.models import StoreSettings
-
-        store = StoreSettings.get()
-        products_qs = Product.objects.filter(is_active=True)
-        alerts_qs = StockAlert.objects.filter(is_read=False, is_resolved=False)
-        if store_id:
-            products_qs = products_qs.filter(store_id=store_id)
-            alerts_qs = alerts_qs.filter(product__store_id=store_id)
-
-        out_of_stock = products_qs.filter(stock_quantity__lte=0).count()
-        critical = products_qs.filter(
-            stock_quantity__gt=0,
-            stock_quantity__lte=store.critical_stock_threshold,
-        ).count()
-        low = products_qs.filter(
-            stock_quantity__gt=store.critical_stock_threshold,
-            stock_quantity__lte=store.low_stock_threshold,
-        ).count()
-        total_products = products_qs.count()
-        unread_alerts = alerts_qs.count()
 
         return Response(
             {
@@ -136,21 +126,46 @@ class DashboardKPIView(APIView):
                         year["revenue"], prev_year["revenue"]
                     ),
                 },
-                "stock": {
-                    "total_products": total_products,
-                    "out_of_stock": out_of_stock,
-                    "critical": critical,
-                    "low": low,
-                    "unread_alerts": unread_alerts,
-                },
+                "stock": self._stock_summary(store_id),
             }
         )
+
+    @staticmethod
+    def _stock_summary(store_id):
+        from apps.settings_app.models import StoreSettings
+
+        store = StoreSettings.get()
+        products_qs = Product.objects.filter(is_active=True)
+        alerts_qs = StockAlert.objects.filter(is_read=False, is_resolved=False)
+        if store_id:
+            products_qs = products_qs.filter(store_id=store_id)
+            alerts_qs = alerts_qs.filter(product__store_id=store_id)
+
+        out_of_stock = products_qs.filter(stock_quantity__lte=0).count()
+        critical = products_qs.filter(
+            stock_quantity__gt=0,
+            stock_quantity__lte=store.critical_stock_threshold,
+        ).count()
+        low = products_qs.filter(
+            stock_quantity__gt=store.critical_stock_threshold,
+            stock_quantity__lte=store.low_stock_threshold,
+        ).count()
+        total_products = products_qs.count()
+        unread_alerts = alerts_qs.count()
+
+        return {
+            "total_products": total_products,
+            "out_of_stock": out_of_stock,
+            "critical": critical,
+            "low": low,
+            "unread_alerts": unread_alerts,
+        }
 
 
 class SalesChartView(APIView):
     """Données graphique barres — ventes des N derniers jours"""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdminRole]  # chiffre d'affaires : admin seulement
 
     def get(self, request):
         days = int(request.query_params.get("days", 7))
@@ -212,7 +227,7 @@ class SalesChartView(APIView):
 class MonthlySalesChartView(APIView):
     """Courbe CA mensuel — 12 derniers mois"""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdminRole]  # chiffre d'affaires : admin seulement
 
     def get(self, request):
         end = date.today()
@@ -265,7 +280,7 @@ class MonthlySalesChartView(APIView):
 class TopProductsView(APIView):
     """Top produits les plus vendus"""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdminRole]  # chiffre d'affaires : admin seulement
 
     def get(self, request):
         limit = int(request.query_params.get("limit", 10))
@@ -302,7 +317,7 @@ class TopProductsView(APIView):
 class CategorySalesView(APIView):
     """Répartition des ventes par catégorie (pour pie chart)"""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdminRole]  # chiffre d'affaires : admin seulement
 
     def get(self, request):
         date_from = request.query_params.get("date_from")
@@ -349,5 +364,5 @@ class RecentSalesView(APIView):
         sales = visible_sales_queryset(
             request.user,
             sales_qs.order_by("-created_at"),
-        )[:5]
+        )[: 5 if user_is_admin(request.user) else 20]
         return Response(SaleListSerializer(sales, many=True).data)

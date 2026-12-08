@@ -593,13 +593,17 @@ function BackupTab() {
 
   const handleRestore = async () => {
     if (!restoreFile) { toast.error('Sélectionnez un fichier .sqlite3'); return }
-    if (!confirm('⚠️ La restauration remplacera TOUTES les données actuelles.\nCette action est irréversible. Continuer ?')) return
+    if (!confirm('⚠️ La restauration remplacera TOUTES les données actuelles.\nLa base actuelle sera d\'abord sauvegardée automatiquement. Continuer ?')) return
     setRestoring(true)
     try {
-      await settingsAPI.restoreDB(restoreFile)
-      toast.success('Restauration réussie ! Relancez le serveur pour appliquer.')
+      const res = await settingsAPI.restoreDB(restoreFile)
+      toast.success(res.data?.message || 'Restauration réussie')
       setRestoreFile(null)
-    } catch { toast.error('Erreur de restauration') }
+      // Les comptes ont pu changer avec la base restaurée : nouvelle connexion
+      setTimeout(() => window.dispatchEvent(new Event('auth:logout')), 2500)
+    } catch (e) {
+      toast.error(e.response?.data?.error || 'Erreur de restauration')
+    }
     finally { setRestoring(false) }
   }
 

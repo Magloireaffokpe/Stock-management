@@ -112,9 +112,10 @@ class DashboardKPITest(BaseTestCase):
 
 class DailySalesChartTest(BaseTestCase):
 
-    def test_accessible_aux_utilisateurs_authentifiés(self):
+    def test_réservé_aux_administrateurs(self):
+        # Chiffre d'affaires : un employé n'y a pas accès
         r_emp = self.employee_client.get("/api/reports/charts/daily/")
-        self.assertEqual(r_emp.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_emp.status_code, status.HTTP_403_FORBIDDEN)
 
         r_admin = self.admin_client.get("/api/reports/charts/daily/")
         self.assertEqual(r_admin.status_code, status.HTTP_200_OK)
@@ -154,9 +155,10 @@ class DailySalesChartTest(BaseTestCase):
 
 class MonthlySalesChartTest(BaseTestCase):
 
-    def test_accessible_aux_utilisateurs_authentifiés(self):
+    def test_réservé_aux_administrateurs(self):
+        # Chiffre d'affaires : un employé n'y a pas accès
         r_emp = self.employee_client.get("/api/reports/charts/monthly/")
-        self.assertEqual(r_emp.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_emp.status_code, status.HTTP_403_FORBIDDEN)
 
         r_admin = self.admin_client.get("/api/reports/charts/monthly/")
         self.assertEqual(r_admin.status_code, status.HTTP_200_OK)
@@ -172,9 +174,10 @@ class MonthlySalesChartTest(BaseTestCase):
 
 class CategorySalesChartTest(BaseTestCase):
 
-    def test_accessible_aux_utilisateurs_authentifiés(self):
+    def test_réservé_aux_administrateurs(self):
+        # Chiffre d'affaires : un employé n'y a pas accès
         r_emp = self.employee_client.get("/api/reports/charts/categories/")
-        self.assertEqual(r_emp.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_emp.status_code, status.HTTP_403_FORBIDDEN)
 
         r_admin = self.admin_client.get("/api/reports/charts/categories/")
         self.assertEqual(r_admin.status_code, status.HTTP_200_OK)
@@ -195,9 +198,10 @@ class CategorySalesChartTest(BaseTestCase):
 
 class TopProductsTest(BaseTestCase):
 
-    def test_accessible_aux_utilisateurs_authentifiés(self):
+    def test_réservé_aux_administrateurs(self):
+        # Chiffre d'affaires : un employé n'y a pas accès
         r_emp = self.employee_client.get("/api/reports/top-products/")
-        self.assertEqual(r_emp.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_emp.status_code, status.HTTP_403_FORBIDDEN)
 
         r_admin = self.admin_client.get("/api/reports/top-products/")
         self.assertEqual(r_admin.status_code, status.HTTP_200_OK)

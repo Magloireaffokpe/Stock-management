@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { Plus, Store, Edit2, FolderOpen, Package, X, Check, Trash2 } from 'lucide-react'
+import { Plus, Store, Edit2, FolderOpen, Package, X, Check } from 'lucide-react'
 import { storesAPI, catalogAPI } from '../../api'
 import CategoryTree from './CategoryTree'
 import ProductModal from './ProductModal'
@@ -30,8 +30,6 @@ export default function StoresPage() {
   const [editCategory, setEditCategory] = useState(null)
   const [deleteCategoryTarget, setDeleteCategoryTarget] = useState(null)
   const [deletingCategory, setDeletingCategory] = useState(false)
-  const [deleteStoreTarget, setDeleteStoreTarget] = useState(null)
-  const [deletingStore, setDeletingStore] = useState(false)
   const [treeRefreshKey, setTreeRefreshKey] = useState(0)
   const [suppliers, setSuppliers] = useState([])
 
@@ -91,21 +89,6 @@ export default function StoresPage() {
       const msg = err?.error || 'Impossible de supprimer cette catégorie (elle contient peut-être des sous-catégories ou des produits)'
       toast.error(msg)
     } finally { setDeletingCategory(false) }
-  }
-
-  const confirmDeleteStore = async () => {
-    if (!deleteStoreTarget) return
-    setDeletingStore(true)
-    try {
-      await storesAPI.delete(deleteStoreTarget.id)
-      toast.success('Boutique supprimée')
-      setDeleteStoreTarget(null)
-      loadStores()
-    } catch (e) {
-      const err = e.response?.data
-      const msg = err?.error || 'Impossible de supprimer cette boutique'
-      toast.error(msg)
-    } finally { setDeletingStore(false) }
   }
 
   const handleStoreSaved = () => {
@@ -192,13 +175,6 @@ export default function StoresPage() {
                       onClick={e => { e.stopPropagation(); setEditStore(s); setShowStoreModal(true) }}
                     >
                       <Edit2 size={13} />
-                    </button>
-                    <button
-                      className="btn btn-ghost btn-icon btn-sm"
-                      title="Supprimer la boutique"
-                      onClick={e => { e.stopPropagation(); setDeleteStoreTarget(s) }}
-                    >
-                      <Trash2 size={13} style={{ color: 'var(--danger)' }} />
                     </button>
                   </div>
                   )}
@@ -329,30 +305,6 @@ export default function StoresPage() {
         </div>
       )}
 
-      {/* Modal confirmation suppression boutique */}
-      {deleteStoreTarget && (
-        <div className="modal-overlay">
-          <div className="modal" style={{ maxWidth: 440 }}>
-            <div className="modal-header">
-              <span className="modal-title">Supprimer la boutique</span>
-              <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setDeleteStoreTarget(null)}><X size={16} /></button>
-            </div>
-            <div className="modal-body">
-              <p style={{ marginBottom: 8 }}>Voulez-vous vraiment supprimer <strong>{deleteStoreTarget.name}</strong> ?</p>
-              <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', lineHeight: 1.5 }}>
-                Cette boutique ne pourra pas être supprimée si elle contient des produits ou d'autres éléments.
-              </p>
-            </div>
-            <div className="modal-footer">
-              <button className="btn btn-outline" onClick={() => setDeleteStoreTarget(null)}>Annuler</button>
-              <button className="btn" onClick={confirmDeleteStore} disabled={deletingStore}
-                style={{ background: 'var(--danger)', color: '#fff', borderColor: 'var(--danger)' }}>
-                {deletingStore ? <><div className="spinner" /> Suppression…</> : 'Supprimer'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

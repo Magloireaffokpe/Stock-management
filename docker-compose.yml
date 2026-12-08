@@ -7,6 +7,8 @@ services:
     restart: always
     environment:
       - DJANGO_SETTINGS_MODULE=config.settings
+      # Production : pas de pages d'erreur détaillées
+      - DJANGO_DEBUG=False
       # Emplacement de la base SQLite (dossier monté pour persistance)
       - DB_PATH=/app/data/db.sqlite3
     volumes:

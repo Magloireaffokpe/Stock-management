@@ -30,7 +30,7 @@ class SaleItemWriteSerializer(serializers.Serializer):
     """Pour créer une vente — items simplifiés"""
     product_id  = serializers.IntegerField()
     quantity    = serializers.IntegerField(min_value=1)
-    unit_price  = serializers.DecimalField(max_digits=12, decimal_places=0)
+    unit_price  = serializers.DecimalField(max_digits=12, decimal_places=0, min_value=0)
 
 
 class SaleCreateSerializer(serializers.Serializer):
@@ -38,7 +38,7 @@ class SaleCreateSerializer(serializers.Serializer):
     client_id      = serializers.IntegerField(required=False, allow_null=True)
     items          = SaleItemWriteSerializer(many=True, min_length=1)
     payment_method = serializers.ChoiceField(choices=Sale.PAYMENT_METHODS, default='cash')
-    amount_paid    = serializers.DecimalField(max_digits=14, decimal_places=0)
+    amount_paid    = serializers.DecimalField(max_digits=14, decimal_places=0, min_value=0)
     notes          = serializers.CharField(required=False, allow_blank=True, default='')
 
 

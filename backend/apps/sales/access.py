@@ -8,12 +8,7 @@ from django.utils import timezone
 EMPLOYEE_SALES_HISTORY_DAYS = 7
 
 
-def user_is_admin(user):
-    return (
-        user.is_staff
-        or user.is_superuser
-        or getattr(user, "role", "") == "admin"
-    )
+from apps.auth_app.permissions import user_is_admin  # noqa: F401 (réexport)
 
 
 def visible_sales_queryset(user, queryset):

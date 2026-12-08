@@ -19,6 +19,11 @@ def check_and_create_alert(product):
     elif product.stock_quantity <= threshold: level = 'low'
 
     if level:
+        # Le niveau a changé (ex. faible → critique) : l'ancienne alerte est
+        # remplacée, pour ne pas garder plusieurs alertes ouvertes par produit.
+        StockAlert.objects.filter(product=product, is_resolved=False).exclude(
+            alert_level=level
+        ).update(is_resolved=True)
         # get_or_create pour éviter les doublons d'alertes non résolues
         alert, created = StockAlert.objects.get_or_create(
             product=product,

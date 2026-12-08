@@ -15,7 +15,7 @@ import toast from 'react-hot-toast'
 
 const COLORS_PIE = ['#1A52A0','#F06820','#16A34A','#7C3AED','#0891B2','#D97706','#DC2626']
 
-function KPICard({ label, value, sub, variation, icon: Icon, color, bg, hideVariation = false }) {
+function KPICard({ label, value, sub, variation, icon: Icon, color, bg, hideVariation = false, money = false }) {
   const currency = useSettingsStore(s => s.settings?.currency || 'FCFA')
   const isUp   = variation > 0
   const isDown = variation < 0
@@ -29,9 +29,7 @@ function KPICard({ label, value, sub, variation, icon: Icon, color, bg, hideVari
       </div>
       <div className="kpi-label">{label}</div>
       <div className="kpi-value">
-        {typeof value === 'number' && value > 999
-          ? formatCurrency(value, currency)
-          : value ?? '—'}
+        {money ? formatCurrency(value || 0, currency) : value ?? '—'}
       </div>
       {!hideVariation && (
         <div className="kpi-sub">
@@ -79,24 +77,29 @@ export default function DashboardPage() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [kpiRes, dailyRes, recentRes, catRes, alertRes] = await Promise.all([
+      const [kpiRes, recentRes, alertRes] = await Promise.all([
         reportsAPI.dashboard(),
-        reportsAPI.dailyChart(7),
         reportsAPI.recentSales(),
-        reportsAPI.categoryChart(),
         stockAPI.alerts(),
       ])
       setKpi(kpiRes.data)
-      setDaily(dailyRes.data)
       setRecent(Array.isArray(recentRes.data) ? recentRes.data : recentRes.data?.results || [])
-      setCatData(catRes.data?.slice(0, 5) || [])
       setAlerts((alertRes.data?.results ?? alertRes.data)?.slice(0, 5) || [])
+      // Graphiques de chiffre d'affaires : réservés aux administrateurs
+      if (isAdmin) {
+        const [dailyRes, catRes] = await Promise.all([
+          reportsAPI.dailyChart(7),
+          reportsAPI.categoryChart(),
+        ])
+        setDaily(dailyRes.data)
+        setCatData(catRes.data?.slice(0, 5) || [])
+      }
     } catch (e) {
       toast.error('Erreur de chargement du tableau de bord')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [isAdmin])
 
   useEffect(() => { load() }, [load])
 
@@ -111,6 +114,7 @@ export default function DashboardPage() {
   const t = kpi?.today || {}
   const m = kpi?.month || {}
   const s = kpi?.stock || {}
+  const myWeek = kpi?.my_week || {}
 
   return (
     <div>
@@ -146,25 +150,38 @@ export default function DashboardPage() {
 
       {/* KPIs Aujourd'hui */}
       <div className="kpi-grid">
-        <KPICard
-          label="CA aujourd'hui"
-          value={t.revenue || 0}
-          variation={t.variation_revenue}
-          sub={`${t.count || 0} vente(s)`}
-          icon={DollarSign}
-          color="var(--blue-500)"
-          bg="var(--blue-100)"
-          hideVariation={!isAdmin}
-        />
-        {isAdmin && (
+        {isAdmin ? (
+          <>
+            <KPICard
+              label="CA aujourd'hui"
+              value={t.revenue || 0}
+              money
+              variation={t.variation_revenue}
+              sub={`${t.count || 0} vente(s)`}
+              icon={DollarSign}
+              color="var(--blue-500)"
+              bg="var(--blue-100)"
+            />
+            <KPICard
+              label="CA ce mois"
+              value={m.revenue || 0}
+              money
+              variation={m.variation_revenue}
+              sub={`${m.count || 0} vente(s)`}
+              icon={TrendingUp}
+              color="var(--success)"
+              bg="var(--success-light)"
+            />
+          </>
+        ) : (
           <KPICard
-            label="CA ce mois"
-            value={m.revenue || 0}
-            variation={m.variation_revenue}
-            sub={`${m.count || 0} vente(s)`}
-            icon={TrendingUp}
-            color="var(--success)"
-            bg="var(--success-light)"
+            label="Mes ventes — 7 derniers jours"
+            value={myWeek.count || 0}
+            hideVariation
+            sub="Détail dans la liste ci-dessous"
+            icon={Zap}
+            color="var(--blue-500)"
+            bg="var(--blue-100)"
           />
         )}
         <KPICard
@@ -179,6 +196,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Charts + Tables */}
+      {isAdmin && (
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 20, marginBottom: 20 }}>
 
         {/* Bar chart ventes 7 jours */}
@@ -277,6 +295,7 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Ventes récentes + Alertes stock */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 360px', gap: 20 }}>

@@ -18,12 +18,17 @@ class SettingsAppConfig(AppConfig):
         if 'manage.py' in sys.argv and 'runserver' not in sys.argv:
             return
 
+        # Ni pendant les tests pytest : ils ne doivent jamais toucher aux
+        # vraies sauvegardes.
+        if 'pytest' in sys.modules:
+            return
+
         from django.conf import settings
         from django.core.management import call_command
         
         try:
             backup_dir = settings.BACKUP_DIR
-            backup_dir.mkdir(exist_ok=True)
+            backup_dir.mkdir(parents=True, exist_ok=True)
             last_backup_file = backup_dir / 'last_backup.txt'
             today_str = date.today().isoformat()
             

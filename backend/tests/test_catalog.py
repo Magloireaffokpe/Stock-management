@@ -517,14 +517,19 @@ class ProductAPITest(BaseTestCase):
         sale = Sale.objects.create(created_by=self.admin, subtotal=1000, tax_amount=0, total_amount=1000, amount_paid=1000)
         sale_item = SaleItem.objects.create(sale=sale, product=p, product_name=p.name, quantity=1, unit_price=1000, subtotal=1000)
         
-        # Deletion succeeds
+        # Produit déjà vendu -> suppression refusée, historique conservé
+        r = self.admin_client.delete(f"/api/catalog/products/{p.pk}/")
+        self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("Désactivez", r.data["error"])
+        self.assertTrue(StockMovement.objects.filter(pk=movement.pk).exists())
+        sale_item.refresh_from_db()
+        self.assertEqual(sale_item.product, p)
+
+        # 4. Jamais vendu ni réapprovisionné -> suppression possible,
+        #    ses mouvements et alertes partent avec lui
+        sale_item.delete()
+        sale.delete()
         r = self.admin_client.delete(f"/api/catalog/products/{p.pk}/")
         self.assertEqual(r.status_code, status.HTTP_204_NO_CONTENT)
-        
-        # Verify cascades: StockMovement and StockAlert deleted, SaleItem.product is NULL
         self.assertFalse(StockMovement.objects.filter(pk=movement.pk).exists())
         self.assertFalse(StockAlert.objects.filter(pk=alert.pk).exists())
-        
-        sale_item.refresh_from_db()
-        self.assertIsNone(sale_item.product)
-        self.assertEqual(sale_item.product_name, p.name)

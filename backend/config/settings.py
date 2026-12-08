@@ -9,7 +9,6 @@ from datetime import timedelta
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'micrologis-secret-key-change-in-production-abc123xyz789')
 
 DEBUG = os.environ.get('DJANGO_DEBUG', 'True') == 'True'
 
@@ -86,6 +85,24 @@ ASGI_APPLICATION = 'config.asgi.application'
 # Emplacement de la BDD, surchargeable via la variable d'env DB_PATH
 # (mode Docker : /app/data/db.sqlite3, mode local : backend/db.sqlite3)
 DB_PATH = Path(os.environ.get('DB_PATH', BASE_DIR / 'db.sqlite3'))
+
+# Clé secrète : variable d'environnement, sinon générée au premier lancement et
+# conservée à côté de la base (jamais écrite dans le code ni dans git).
+def _load_secret_key():
+    env_key = os.environ.get('DJANGO_SECRET_KEY')
+    if env_key:
+        return env_key
+    key_file = DB_PATH.parent / 'secret_key.txt'
+    if key_file.exists():
+        return key_file.read_text(encoding='utf-8').strip()
+    from django.core.management.utils import get_random_secret_key
+    key = get_random_secret_key()
+    key_file.parent.mkdir(parents=True, exist_ok=True)
+    key_file.write_text(key, encoding='utf-8')
+    return key
+
+
+SECRET_KEY = _load_secret_key()
 
 DATABASES = {
     'default': {

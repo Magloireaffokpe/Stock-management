@@ -96,3 +96,6 @@ npm-debug.log
 
 # Optional: local files
 *.local
+
+# Clé secrète Django générée au premier lancement
+secret_key.txt

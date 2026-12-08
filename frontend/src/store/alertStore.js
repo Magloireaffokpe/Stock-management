@@ -119,6 +119,9 @@ const useAlertStore = create((set, get) => ({
     }
 
     ws.onclose = () => {
+      // Arrêter le ping de cette connexion, sinon un minuteur de plus
+      // s'accumule à chaque reconnexion.
+      clearInterval(ws._pingInterval)
       set({ wsConnected: false })
       // Reconnexion automatique après 5s
       setTimeout(() => get().connectWS(), 5000)

@@ -243,6 +243,10 @@ class ProductDetailView(generics.RetrieveUpdateDestroyAPIView):
                     note="Modification manuelle via formulaire produit",
                     created_by=self.request.user,
                 )
+                from apps.stock.utils import check_and_create_alert, notify_stock_update
+
+                check_and_create_alert(product)
+                notify_stock_update(product)
 
     def destroy(self, request, *args, **kwargs):
         """Supprime le produit s'il n'est pas lié à des réapprovisionnements ou devis."""
@@ -253,6 +257,16 @@ class ProductDetailView(generics.RetrieveUpdateDestroyAPIView):
         from django.db.models import ProtectedError
         from apps.stock.models import StockMovement, StockAlert
         from apps.settings_app.utils import log_audit_action
+
+        # Un produit déjà vendu garde son historique : on le désactive au lieu
+        # de le supprimer (sinon ses mouvements de stock seraient effacés et
+        # l'annulation de ses ventes deviendrait impossible).
+        if instance.sale_items.exists():
+            return Response(
+                {"error": "Ce produit a déjà été vendu : il ne peut pas être supprimé. "
+                          "Désactivez-le pour le retirer du catalogue."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         try:
             with transaction.atomic():

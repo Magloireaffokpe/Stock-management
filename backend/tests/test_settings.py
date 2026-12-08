@@ -159,15 +159,36 @@ class BackupAPITest(BaseTestCase):
         r = self.employee_client.get('/api/settings/backup/export/')
         self.assertEqual(r.status_code, status.HTTP_403_FORBIDDEN)
 
+    @staticmethod
+    def _make_db(path, marker):
+        """Petite base SQLite ayant les tables d'une sauvegarde de l'application."""
+        import sqlite3
+        conn = sqlite3.connect(str(path))
+        for table in ('django_migrations', 'auth_app_user', 'catalog_product', 'sales_sale'):
+            conn.execute(f'CREATE TABLE {table} (id INTEGER PRIMARY KEY, note TEXT)')
+        conn.execute("INSERT INTO sales_sale (note) VALUES (?)", (marker,))
+        conn.commit()
+        conn.close()
+
+    @staticmethod
+    def _marker(path):
+        import sqlite3
+        conn = sqlite3.connect(str(path))
+        try:
+            return conn.execute('SELECT note FROM sales_sale').fetchone()[0]
+        finally:
+            conn.close()
+
     def test_restore_remplace_la_bdd_et_sauvegarde_l_ancienne(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
-            fake_db = tmp / 'db.sqlite3'
-            fake_db.write_bytes(b'OLD-DB-CONTENT')
-            with override_settings(DB_PATH=fake_db, BACKUP_DIR=tmp / 'backup'):
+            live_db = tmp / 'db.sqlite3'
+            new_db = tmp / 'upload.sqlite3'
+            self._make_db(live_db, 'ANCIENNE')
+            self._make_db(new_db, 'NOUVELLE')
+            with override_settings(DB_PATH=live_db, BACKUP_DIR=tmp / 'backup'):
                 uploaded = SimpleUploadedFile(
-                    'backup.sqlite3',
-                    b'NEW-DB-CONTENT',
+                    'backup.sqlite3', new_db.read_bytes(),
                     content_type='application/octet-stream',
                 )
                 r = self.admin_client.post('/api/settings/backup/restore/', {
@@ -176,11 +197,28 @@ class BackupAPITest(BaseTestCase):
                 self.assertEqual(r.status_code, status.HTTP_200_OK)
                 self.assertIn('restaurée', r.data.get('message', ''))
                 # La BDD a bien été remplacée
-                self.assertEqual(fake_db.read_bytes(), b'NEW-DB-CONTENT')
+                self.assertEqual(self._marker(live_db), 'NOUVELLE')
                 # L'ancienne BDD a été sauvegardée avant remplacement
                 backups = list((tmp / 'backup').glob('pre_restore_*.sqlite3'))
                 self.assertEqual(len(backups), 1)
-                self.assertEqual(backups[0].read_bytes(), b'OLD-DB-CONTENT')
+                self.assertEqual(self._marker(backups[0]), 'ANCIENNE')
+
+    def test_restore_refuse_un_fichier_qui_n_est_pas_une_sauvegarde(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            live_db = tmp / 'db.sqlite3'
+            self._make_db(live_db, 'ANCIENNE')
+            other_db = tmp / 'autre.sqlite3'
+            import sqlite3
+            conn = sqlite3.connect(str(other_db)); conn.execute('CREATE TABLE t (x)'); conn.commit(); conn.close()
+            with override_settings(DB_PATH=live_db, BACKUP_DIR=tmp / 'backup'):
+                for content in (b'PAS-UNE-BASE', other_db.read_bytes()):
+                    uploaded = SimpleUploadedFile('x.sqlite3', content)
+                    r = self.admin_client.post('/api/settings/backup/restore/',
+                                               {'database': uploaded}, format='multipart')
+                    self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
+                # La base en service n'a pas été touchée
+                self.assertEqual(self._marker(live_db), 'ANCIENNE')
 
     def test_restore_sans_fichier_retourne_400(self):
         with tempfile.TemporaryDirectory() as tmpdir:

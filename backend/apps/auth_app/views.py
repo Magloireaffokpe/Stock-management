@@ -1,8 +1,10 @@
 from django.contrib.auth import get_user_model
 from rest_framework import generics, status
-from rest_framework.permissions import IsAuthenticated, IsAdminUser, AllowAny
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from apps.auth_app.permissions import IsAdminRole
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -78,7 +80,7 @@ class MeView(APIView):
 
 class UserListCreateView(generics.ListCreateAPIView):
     serializer_class = UserSerializer
-    permission_classes = [IsAdminUser]
+    permission_classes = [IsAdminRole]
 
     def get_queryset(self):
         return User.objects.all().order_by('-date_joined')
@@ -95,7 +97,7 @@ class UserListCreateView(generics.ListCreateAPIView):
 
 class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = UserSerializer
-    permission_classes = [IsAdminUser]
+    permission_classes = [IsAdminRole]
     queryset = User.objects.all()
 
     def destroy(self, request, *args, **kwargs):
@@ -110,10 +112,12 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 class ActivityLogView(generics.ListAPIView):
     serializer_class = ActivityLogSerializer
-    permission_classes = [IsAdminUser]
+    permission_classes = [IsAdminRole]
     filterset_fields = ['user', 'action']
     search_fields = ['description', 'user__username']
     ordering_fields = ['created_at']
 
     def get_queryset(self):
-        return ActivityLog.objects.select_related('user').all()[:500]
+        # Pas de découpage [:500] : une requête découpée ne peut plus être
+        # filtrée (erreur 500). La pagination limite déjà la taille des pages.
+        return ActivityLog.objects.select_related('user').all()

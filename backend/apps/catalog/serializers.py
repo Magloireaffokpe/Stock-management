@@ -106,6 +106,12 @@ class ProductListSerializer(serializers.ModelSerializer):
             "last_updated",
         ]
         read_only_fields = ["id", "slug", "sku", "date_added", "last_updated"]
+        extra_kwargs = {
+            # Un stock ou un seuil négatif fausserait les alertes et les ventes
+            "stock_quantity": {"min_value": 0},
+            "low_stock_threshold": {"min_value": 0},
+            "selling_price": {"min_value": 0},
+        }
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

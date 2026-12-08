@@ -24,6 +24,9 @@ class IsAdminOrReadOnly(IsAuthenticated):
 class StoreViewSet(viewsets.ModelViewSet):
     serializer_class = StoreSerializer
     permission_classes = [IsAdminOrReadOnly]
+    # Une boutique ne se supprime jamais (cahier des charges multi-boutique) :
+    # on la ferme avec is_active pour garder son historique. DELETE → 405.
+    http_method_names = ["get", "post", "put", "patch", "head", "options"]
 
     def get_queryset(self):
         return (
@@ -33,13 +36,3 @@ class StoreViewSet(viewsets.ModelViewSet):
             )
             .order_by("order", "name")
         )
-
-    def destroy(self, request, *args, **kwargs):
-        from django.db.models import ProtectedError
-        try:
-            return super().destroy(request, *args, **kwargs)
-        except ProtectedError:
-            return Response(
-                {"error": "Cette boutique ne peut pas être supprimée car elle contient des produits ou d'autres éléments rattachés."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
