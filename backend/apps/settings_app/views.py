@@ -104,7 +104,14 @@ class DatabaseRestoreView(APIView):
             if error:
                 return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
 
-            pre = restore_from(candidate)
+            try:
+                pre = restore_from(candidate)
+            except Exception as e:
+                return Response(
+                    {"error": "La sauvegarde n'a pas pu être mise à niveau ; "
+                              f"la base actuelle est conservée. Détail : {e}"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         return Response(
             {"message": "Base de données restaurée avec succès. "

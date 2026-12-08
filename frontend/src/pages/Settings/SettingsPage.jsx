@@ -577,7 +577,7 @@ function BackupTab() {
     setExporting(true)
     try {
       const res = await settingsAPI.exportDB()
-      downloadBlob(res.data, `micrologis_backup_${new Date().toISOString().slice(0,10)}.sqlite3`)
+      await downloadBlob(res.data, `micrologis_backup_${new Date().toISOString().slice(0,10)}.sqlite3`)
       toast.success('Base de données téléchargée')
     } catch { toast.error('Erreur') }
     finally { setExporting(false) }
@@ -634,13 +634,18 @@ function BackupTab() {
         <div className="card-body">
           <div className="alert-banner danger" style={{ marginBottom:16 }}>
             <Shield size={15} />
-            <strong>Attention :</strong> La restauration remplace toutes les données actuelles. Faites d'abord une sauvegarde.
+            <strong>Attention :</strong> La restauration remplace toutes les données actuelles. Elles sont sauvegardées automatiquement juste avant.
           </div>
+          <p style={{ fontSize:'0.85rem', color:'var(--text-muted)', marginBottom:16, lineHeight:1.7 }}>
+            Choisissez un fichier de sauvegarde MICROLOGIS (par exemple <code>db.sqlite3</code>). Le fichier est vérifié avant
+            d'être utilisé ; une sauvegarde d'une version plus ancienne du logiciel est mise à niveau automatiquement.
+            Vous serez ensuite invité à vous reconnecter avec les comptes de la sauvegarde.
+          </p>
           <div style={{ display:'flex', gap:12, alignItems:'center', flexWrap:'wrap' }}>
             <label className="btn btn-outline" style={{ cursor:'pointer' }}>
               <Upload size={14} />
-              {restoreFile ? restoreFile.name : 'Sélectionner un fichier .sqlite3'}
-              <input type="file" accept=".sqlite3" style={{ display:'none' }}
+              {restoreFile ? restoreFile.name : 'Sélectionner le fichier de sauvegarde'}
+              <input type="file" accept=".sqlite3,.sqlite,.db" style={{ display:'none' }}
                 onChange={e => setRestoreFile(e.target.files?.[0] || null)} />
             </label>
             {restoreFile && (

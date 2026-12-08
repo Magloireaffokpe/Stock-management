@@ -26,6 +26,10 @@ class SettingsAppConfig(AppConfig):
         from django.conf import settings
         from django.core.management import call_command
         
+        # Premier lancement : pas encore de base, donc rien à sauvegarder
+        if not settings.DB_PATH.exists():
+            return
+
         try:
             backup_dir = settings.BACKUP_DIR
             backup_dir.mkdir(parents=True, exist_ok=True)

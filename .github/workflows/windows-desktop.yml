@@ -1,0 +1,94 @@
+# Construit l'installateur Windows (MicrologisStock-Setup-x.y.z.exe).
+# Lancement : onglet Actions > « Application Windows » > Run workflow, ou étiquette v*.
+name: Application Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Numéro de version (ex. 1.0.0)"
+        default: "1.0.0"
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # Pango/GTK pour WeasyPrint (factures PDF)
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-pango
+          location: D:\
+
+      - name: Interface (React)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Dépendances Python
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt -r desktop/requirements-desktop.txt
+
+      - name: Tests du backend
+        # Information seulement : les tests de référence tournent sous Linux
+        continue-on-error: true
+        working-directory: backend
+        run: python -m pytest -q -p no:cacheprovider
+
+      - name: Fichiers statiques Django
+        working-directory: backend
+        env:
+          DJANGO_SECRET_KEY: build-only
+        run: python manage.py collectstatic --noinput
+
+      - name: Bibliothèques GTK embarquées
+        run: |
+          $src = "D:\msys64\ucrt64"
+          New-Item -ItemType Directory -Force build\gtk\etc | Out-Null
+          Copy-Item "$src\bin\*.dll" build\gtk\
+          Copy-Item -Recurse "$src\etc\fonts" build\gtk\etc\fonts
+          "{0:N1} Mo de DLL" -f ((Get-ChildItem build\gtk -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+
+      - name: Exécutable (PyInstaller)
+        run: pyinstaller --noconfirm --distpath dist --workpath build\pyi desktop\micrologis.spec
+
+      - name: Auto-test de l'exécutable
+        run: |
+          $p = Start-Process dist\MicrologisStock\MicrologisStock.exe -ArgumentList "--selftest","--data-dir","$env:RUNNER_TEMP\selftest" -PassThru -Wait
+          Get-Content "$env:RUNNER_TEMP\selftest\logs\app.log" -Tail 40
+          if ($p.ExitCode -ne 0) { throw "auto-test échoué (code $($p.ExitCode))" }
+
+      - name: Installateur (Inno Setup)
+        run: |
+          $v = "${{ github.event.inputs.version }}"
+          if (-not $v) { $v = "${{ github.ref_name }}".TrimStart("v") }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc "/DAppVersion=$v" desktop\installer.iss
+          Get-ChildItem build\installer
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MicrologisStock-Setup
+          path: build/installer/*.exe
+          retention-days: 30

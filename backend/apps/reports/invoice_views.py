@@ -26,8 +26,9 @@ def generate_pdf(sale):
 
     store   = StoreSettings.get()
     logo_url = None
-    if store.logo:
-        logo_url = f'file://{settings.MEDIA_ROOT}/{store.logo.name}'
+    if store.logo and Path(store.logo.path).exists():
+        # URI fichier valide sous Windows comme sous Linux (file:///C:/...)
+        logo_url = Path(store.logo.path).as_uri()
 
     html_string = render_to_string('invoices/facture.html', {
         'invoice':  sale,
@@ -36,7 +37,7 @@ def generate_pdf(sale):
     })
 
     factures_dir = Path(settings.FACTURES_DIR)
-    factures_dir.mkdir(exist_ok=True)
+    factures_dir.mkdir(parents=True, exist_ok=True)
     pdf_path = factures_dir / f'{sale.invoice_number}.pdf'
 
     HTML(string=html_string, base_url=str(settings.BASE_DIR)).write_pdf(str(pdf_path))

@@ -1,0 +1,6 @@
+# Version bureau (exécutable Windows) : en plus de backend/requirements.txt
+pywebview==6.2.1
+uvicorn==0.56.0
+websockets==17.4
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11

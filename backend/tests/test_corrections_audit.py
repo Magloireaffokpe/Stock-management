@@ -219,3 +219,82 @@ class BackupRetentionTest(BaseTestCase):
             self.assertTrue(dest.exists())
             self.assertEqual(len(list(backup_dir.glob('*.sqlite3'))), 20)
             self.assertFalse((backup_dir / 'auto_ancienne_00.sqlite3').exists())
+
+
+class ProductCreationAlertTest(BaseTestCase):
+
+    def test_produit_cree_avec_stock_bas_cree_une_alerte(self):
+        """Avant : l'alerte n'apparaissait qu'au premier mouvement suivant."""
+        from apps.stock.models import StockAlert
+        cat = make_category()
+        r = self.admin_client.post('/api/catalog/products/', {
+            'name': 'Presque épuisé', 'store': cat.store_id, 'category': cat.pk,
+            'selling_price': '5000', 'stock_quantity': 0, 'condition': 'new',
+        }, format='json')
+        self.assertEqual(r.status_code, status.HTTP_201_CREATED)
+        alerts = StockAlert.objects.filter(product_id=r.data['id'], is_resolved=False)
+        self.assertEqual(alerts.count(), 1)
+
+
+class DesktopRoutesTest(BaseTestCase):
+
+    def test_health_repond_sans_authentification(self):
+        from rest_framework.test import APIClient
+        r = APIClient().get('/api/health/')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), {'app': 'micrologis', 'status': 'ok'})
+
+
+class RestoreUpgradeTest(BaseTestCase):
+
+    @staticmethod
+    def _make_db(path, marker):
+        conn = sqlite3.connect(str(path))
+        for table in ('django_migrations', 'auth_app_user', 'catalog_product', 'sales_sale'):
+            conn.execute(f'CREATE TABLE {table} (id INTEGER PRIMARY KEY, note TEXT)')
+        conn.execute("INSERT INTO sales_sale (note) VALUES (?)", (marker,))
+        conn.commit(); conn.close()
+
+    @staticmethod
+    def _marker(path):
+        conn = sqlite3.connect(str(path))
+        try:
+            return conn.execute('SELECT note FROM sales_sale').fetchone()[0]
+        finally:
+            conn.close()
+
+    def _restore(self, tmp, upload):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        return self.admin_client.post('/api/settings/backup/restore/', {
+            'database': SimpleUploadedFile('b.sqlite3', upload.read_bytes()),
+        }, format='multipart')
+
+    def test_mise_a_niveau_impossible_remet_la_base_d_avant(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            live, upload = tmp / 'db.sqlite3', tmp / 'up.sqlite3'
+            self._make_db(live, 'ANCIENNE'); self._make_db(upload, 'NOUVELLE')
+            with override_settings(DB_PATH=live, BACKUP_DIR=tmp / 'backup'), \
+                    mock.patch('apps.settings_app.backup.call_command',
+                               side_effect=RuntimeError('migration impossible')):
+                r = self._restore(tmp, upload)
+            self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertIn('conservée', r.data['error'])
+            self.assertEqual(self._marker(live), 'ANCIENNE')
+
+    def test_restauration_lance_migrate_et_vide_le_cache(self):
+        from unittest import mock
+        from django.core.cache import cache
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            live, upload = tmp / 'db.sqlite3', tmp / 'up.sqlite3'
+            self._make_db(live, 'ANCIENNE'); self._make_db(upload, 'NOUVELLE')
+            cache.set('cle_de_test', 'valeur')
+            with override_settings(DB_PATH=live, BACKUP_DIR=tmp / 'backup'), \
+                    mock.patch('apps.settings_app.backup.call_command') as migrate:
+                r = self._restore(tmp, upload)
+            self.assertEqual(r.status_code, status.HTTP_200_OK)
+            migrate.assert_called_once_with('migrate', interactive=False, verbosity=0)
+            self.assertIsNone(cache.get('cle_de_test'))
+            self.assertEqual(self._marker(live), 'NOUVELLE')

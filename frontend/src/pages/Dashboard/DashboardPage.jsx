@@ -187,7 +187,7 @@ export default function DashboardPage() {
         <KPICard
           label="Produits actifs"
           value={s.total_products || 0}
-          variation={0}
+          hideVariation
           sub={`${s.low || 0} faible • ${s.critical || 0} critique • ${s.out_of_stock || 0} rupture`}
           icon={Package}
           color="var(--orange-500)"

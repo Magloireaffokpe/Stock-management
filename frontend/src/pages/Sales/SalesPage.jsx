@@ -57,7 +57,7 @@ export default function SalesPage() {
     setExporting(true)
     try {
       const res = await reportsAPI.exportSales({ date_from: dateFrom, date_to: dateTo })
-      downloadBlob(res.data, filenameFromResponse(res, 'ventes.xlsx'))
+      await downloadBlob(res.data, filenameFromResponse(res, 'ventes.xlsx'))
       toast.success('Export téléchargé')
     } catch { toast.error('Erreur export') }
     finally { setExporting(false) }

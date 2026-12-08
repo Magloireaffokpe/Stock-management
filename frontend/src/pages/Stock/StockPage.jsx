@@ -88,7 +88,7 @@ export default function StockPage() {
         ...(dateTo && { date_to: dateTo }),
       }
       const res = await reportsAPI.exportMovements(params)
-      downloadBlob(res.data, filenameFromResponse(res, 'mouvements_stock.xlsx'))
+      await downloadBlob(res.data, filenameFromResponse(res, 'mouvements_stock.xlsx'))
       toast.success('Export téléchargé')
     } catch { toast.error('Erreur export') }
     finally { setExporting(false) }

@@ -9,8 +9,20 @@ from datetime import timedelta
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Mode « logiciel de bureau » (exe Windows) : lancé par desktop.py.
+# Toutes les données (base, images, factures, sauvegardes) vont dans DATA_DIR,
+# un dossier de l'utilisateur qui survit aux mises à jour du logiciel.
+DESKTOP_MODE = os.environ.get('MICROLOGIS_DESKTOP') == '1'
+DATA_DIR = Path(os.environ['MICROLOGIS_DATA_DIR']) if os.environ.get('MICROLOGIS_DATA_DIR') else None
+# Interface React compilée (npm run build), servie par Django en mode bureau
+FRONTEND_DIR = Path(os.environ.get('MICROLOGIS_FRONTEND_DIR', BASE_DIR.parent / 'frontend' / 'dist'))
 
-DEBUG = os.environ.get('DJANGO_DEBUG', 'True') == 'True'
+
+def _data_path(name):
+    return (DATA_DIR if DATA_DIR else BASE_DIR) / name
+
+
+DEBUG = os.environ.get('DJANGO_DEBUG', 'False' if DESKTOP_MODE else 'True') == 'True'
 
 ALLOWED_HOSTS = ['localhost', '127.0.0.1', '0.0.0.0', '*']
 
@@ -51,6 +63,8 @@ INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    # Sert l'interface compilée et les fichiers statiques sans Nginx
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -84,7 +98,7 @@ ASGI_APPLICATION = 'config.asgi.application'
 
 # Emplacement de la BDD, surchargeable via la variable d'env DB_PATH
 # (mode Docker : /app/data/db.sqlite3, mode local : backend/db.sqlite3)
-DB_PATH = Path(os.environ.get('DB_PATH', BASE_DIR / 'db.sqlite3'))
+DB_PATH = Path(os.environ.get('DB_PATH', _data_path('db.sqlite3')))
 
 # Clé secrète : variable d'environnement, sinon générée au premier lancement et
 # conservée à côté de la base (jamais écrite dans le code ni dans git).
@@ -138,8 +152,13 @@ USE_TZ = True
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
+# WhiteNoise : l'interface React est servie à la racine (/, /assets/…)
+if FRONTEND_DIR.is_dir():
+    WHITENOISE_ROOT = FRONTEND_DIR
+    WHITENOISE_INDEX_FILE = True
+
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_ROOT = _data_path('media')
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
@@ -190,8 +209,8 @@ CSRF_TRUSTED_ORIGINS = [
 
 # --- FACTURES PDF ---
 
-FACTURES_DIR = BASE_DIR / 'factures'
-BACKUP_DIR = BASE_DIR / 'backup'
+FACTURES_DIR = _data_path('factures')
+BACKUP_DIR = _data_path('backup')
 
 # --- CUSTOM AUTH USER ---
 AUTH_USER_MODEL = 'auth_app.User'

@@ -56,7 +56,8 @@
     .totals-table tr td { padding: 5px 10px; font-size: 11px; }
     .totals-table tr td:last-child { text-align: right; font-weight: 600; }
     .total-row { background: #1A2B4A; color: white; border-radius: 4px; }
-    .total-row td { font-size: 13px !important; font-weight: 700 !important; padding: 8px 10px !important; }
+    /* Fond sur les cellules : le générateur PDF ne peint pas le fond d'une ligne <tr> */
+    .total-row td { background: #1A2B4A; color: white; font-size: 13px !important; font-weight: 700 !important; padding: 8px 10px !important; }
 
     /* PAIEMENT */
     .payment-info { background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 6px; padding: 10px 16px; margin-bottom: 20px; }
@@ -122,9 +123,9 @@
   </div>
   <div class="box">
     <div class="box-title">Montant reçu</div>
-    <p>Montant payé : <strong>{{ invoice.amount_paid|floatformat:0 }} {{ store.currency }}</strong></p>
+    <p>Montant payé : <strong>{{ invoice.amount_paid|floatformat:"0g" }} {{ store.currency }}</strong></p>
     {% if invoice.change_given > 0 %}
-    <p>Monnaie rendue : <strong>{{ invoice.change_given|floatformat:0 }} {{ store.currency }}</strong></p>
+    <p>Monnaie rendue : <strong>{{ invoice.change_given|floatformat:"0g" }} {{ store.currency }}</strong></p>
     {% endif %}
   </div>
 </div>
@@ -144,8 +145,8 @@
     <tr>
       <td>{{ item.product_name }}</td>
       <td style="text-align:center">{{ item.quantity }}</td>
-      <td style="text-align:right">{{ item.unit_price|floatformat:0 }} {{ store.currency }}</td>
-      <td style="text-align:right">{{ item.subtotal|floatformat:0 }} {{ store.currency }}</td>
+      <td style="text-align:right">{{ item.unit_price|floatformat:"0g" }} {{ store.currency }}</td>
+      <td style="text-align:right">{{ item.subtotal|floatformat:"0g" }} {{ store.currency }}</td>
     </tr>
     {% endfor %}
   </tbody>
@@ -156,17 +157,17 @@
   <table class="totals-table">
     <tr>
       <td>Sous-total</td>
-      <td>{{ invoice.subtotal|floatformat:0 }} {{ store.currency }}</td>
+      <td>{{ invoice.subtotal|floatformat:"0g" }} {{ store.currency }}</td>
     </tr>
     {% if invoice.tax_amount > 0 %}
     <tr>
       <td>TVA ({{ store.tax_rate }}%)</td>
-      <td>{{ invoice.tax_amount|floatformat:0 }} {{ store.currency }}</td>
+      <td>{{ invoice.tax_amount|floatformat:"0g" }} {{ store.currency }}</td>
     </tr>
     {% endif %}
     <tr class="total-row">
       <td>TOTAL</td>
-      <td>{{ invoice.total_amount|floatformat:0 }} {{ store.currency }}</td>
+      <td>{{ invoice.total_amount|floatformat:"0g" }} {{ store.currency }}</td>
     </tr>
   </table>
 </div>

@@ -36,8 +36,9 @@ class InvoicePDFView(APIView):
 
         # URL du logo pour le template
         logo_url = None
-        if store.logo:
-            logo_url = request.build_absolute_uri(store.logo.url)
+        if store.logo and Path(store.logo.path).exists():
+            # Fichier local : pas de requête HTTP vers notre propre serveur
+            logo_url = Path(store.logo.path).as_uri()
 
         context = {
             'invoice': sale,

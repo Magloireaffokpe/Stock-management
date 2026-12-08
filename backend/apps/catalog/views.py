@@ -205,6 +205,11 @@ class ProductListCreateView(generics.ListCreateAPIView):
                 note="Stock initial à la création du produit",
                 created_by=self.request.user,
             )
+        # Produit créé déjà en stock faible ou en rupture : alerte immédiate
+        from apps.stock.utils import check_and_create_alert, notify_stock_update
+
+        check_and_create_alert(product)
+        notify_stock_update(product)
 
 
 class ProductDetailView(generics.RetrieveUpdateDestroyAPIView):

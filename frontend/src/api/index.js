@@ -129,8 +129,10 @@ export const reportsAPI = {
       const response = await client.get(`/reports/invoice/${id}/pdf/`, {
         responseType: 'blob',
       })
-      const filename = `facture_${id}.pdf`
-      downloadBlob(response.data, filename)
+      // Nom donné par le serveur : MICRO-2026-0004.pdf
+      const filename = filenameFromResponse(response, `facture_${id}.pdf`)
+      // Logiciel de bureau : la facture s'ouvre dans le lecteur PDF (impression)
+      await downloadBlob(response.data, filename, { open: true })
       return true
     } catch (err) {
       console.error('Erreur téléchargement PDF:', err)
@@ -169,7 +171,23 @@ export const settingsAPI = {
 // ══════════════════════════════════════════════════════════════
 //  UTILITAIRES
 // ══════════════════════════════════════════════════════════════
-export const downloadBlob = (blob, filename) => {
+// Logiciel de bureau (pywebview) : fonctions Python exposées à la page
+const desktopApi = () => window.pywebview?.api
+
+const blobToBase64 = (blob) => new Promise((resolve, reject) => {
+  const reader = new FileReader()
+  reader.onload = () => resolve(String(reader.result).split(',')[1] || '')
+  reader.onerror = reject
+  reader.readAsDataURL(blob)
+})
+
+export const downloadBlob = async (blob, filename, { open = false } = {}) => {
+  const api = desktopApi()
+  if (api?.save_file) {
+    // Fenêtre Windows « Enregistrer sous », ou ouverture directe du fichier
+    const b64 = await blobToBase64(blob)
+    return open ? api.open_file(filename, b64) : api.save_file(filename, b64)
+  }
   const url = window.URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -177,7 +195,8 @@ export const downloadBlob = (blob, filename) => {
   document.body.appendChild(a)
   a.click()
   a.remove()
-  window.URL.revokeObjectURL(url)
+  // Laisser au navigateur le temps de lancer le téléchargement
+  setTimeout(() => window.URL.revokeObjectURL(url), 1000)
 }
 
 // Récupère le nom de fichier fourni par le backend (Content-Disposition).

@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from django.conf import settings
+from django.core.management import call_command
 from django.db import connections
 
 MAX_BACKUPS = 20
@@ -93,4 +94,16 @@ def restore_from(path):
     pre = create_backup("pre_restore")
     connections.close_all()
     sqlite_copy(path, settings.DB_PATH)
+    try:
+        # Une sauvegarde d'une version plus ancienne du logiciel est mise au
+        # niveau de la version installée (tables et colonnes ajoutées depuis).
+        call_command("migrate", interactive=False, verbosity=0)
+        # Paramètres du magasin gardés en mémoire : relire ceux de la base restaurée
+        from django.core.cache import cache
+        cache.clear()
+    except Exception:
+        # Mise à niveau impossible : on remet la base d'avant, intacte.
+        connections.close_all()
+        sqlite_copy(pre, settings.DB_PATH)
+        raise
     return pre

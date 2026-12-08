@@ -113,7 +113,7 @@ export default function ReportsPage() {
       if (type === 'sales')    { res = await reportsAPI.exportSales(params);    filename = 'ventes.xlsx' }
       if (type === 'products') { res = await reportsAPI.exportProducts(params);  filename = 'produits.xlsx' }
       if (type === 'movements'){ res = await reportsAPI.exportMovements(params); filename = 'mouvements_stock.xlsx' }
-      downloadBlob(res.data, filenameFromResponse(res, filename))
+      await downloadBlob(res.data, filenameFromResponse(res, filename))
       toast.success('Export téléchargé')
     } catch { toast.error('Erreur export') }
     finally { setExporting('') }
